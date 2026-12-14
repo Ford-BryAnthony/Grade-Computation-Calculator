@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CSS Grade Calculator</title>
+<meta name="description" content="Compute DepEd quarterly and final grades for Computer Systems Servicing (CSS) using Written Work, Performance Tasks and Quarterly Assessment weights.">
+<style>
+:root{color-scheme:dark;--bg:#0e1218;--surface:#161b25;--raised:#1e2532;--line:#2b3445;--text:#e8ebf2;--muted:#a0a9bb;--accent:#7cc4ff;--ok:#5fd3a1;--bad:#ff8f8f;--r:10px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header,main{max-width:1060px;margin:0 auto;padding:0 20px}
+header{padding-top:28px}
+h1{font-size:1.6rem;margin:0 0 4px}
+header p{margin:0;color:var(--muted)}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:22px 0 16px}
+.tab{background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:var(--r);padding:10px 16px;font:inherit;cursor:pointer;min-height:44px}
+.tab[aria-selected=true]{border-color:var(--accent);background:var(--raised)}
+.tab small{display:block;color:var(--muted);font-size:.78rem}
+.layout{display:grid;gap:20px;grid-template-columns:1fr;padding-bottom:48px}
+@media(min-width:900px){.layout{grid-template-columns:1.25fr 1fr;align-items:start}.side{position:sticky;top:16px}}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;margin-bottom:16px}
+.card h2{font-size:1.05rem;margin:0}
+.card-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:10px}
+.weight{color:var(--muted);font-size:.9rem;font-weight:400}
+.ps{color:var(--accent);font-variant-numeric:tabular-nums}
+.cols,.row{display:grid;grid-template-columns:2.2rem 1fr 1fr 44px;gap:8px;align-items:center}
+.cols{color:var(--muted);font-size:.85rem;margin-bottom:4px}
+.row{margin-bottom:8px}
+.row .n{color:var(--muted);text-align:center}
+input{width:100%;min-height:44px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit}
+input[aria-invalid=true]{border-color:var(--bad)}
+.err{grid-column:2/-1;color:var(--bad);font-size:.85rem;margin:-4px 0 0}
+button{font:inherit;color:var(--text);cursor:pointer}
+.icon{min-height:44px;background:transparent;border:1px solid var(--line);border-radius:8px}
+.icon:hover{border-color:var(--bad);color:var(--bad)}
+.btn{background:var(--raised);border:1px solid var(--line);border-radius:8px;padding:9px 14px;min-height:44px}
+.btn:hover{border-color:var(--accent)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:7px 4px;text-align:right;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--muted);font-weight:500;font-size:.85rem}
+.big{font-size:2.6rem;font-weight:700;line-height:1.1}
+.tag{display:inline-block;padding:2px 10px;border-radius:99px;border:1px solid currentColor;font-size:.9rem}
+.pass{color:var(--ok)}.fail{color:var(--bad)}
+.muted{color:var(--muted)}
+.bar{display:flex;gap:10px;flex-wrap:wrap}
+footer{max-width:1060px;margin:0 auto;padding:0 20px 32px;color:var(--muted);font-size:.85rem}
+@media(prefers-reduced-motion:no-preference){.tab,.btn{transition:border-color .15s}}
+</style>
+</head>
+<body>
+<header>
+  <h1>CSS Grade Calculator</h1>
+  <p>Computer Systems Servicing (TLE/TVL). Written Work 20%, Performance Tasks 60%, Quarterly Assessment 20%.</p>
+</header>
+<main>
+  <div class="tabs" role="tablist" aria-label="Quarter" id="tabs"></div>
+  <div class="layout">
+    <section id="inputs" aria-label="Scores for the selected quarter"></section>
+    <aside class="side" aria-label="Results">
+      <div class="card" id="detail" aria-live="polite"></div>
+      <div class="card" id="summary" aria-live="polite"></div>
+      <div class="bar"><button class="btn" id="clearQ">Clear this quarter</button><button class="btn" id="clearAll">Clear all</button></div>
+    </aside>
+  </div>
+</main>
+<footer>Uses the DepEd transmutation table. Your entries are saved only in this browser.</footer>
+<script>
+const COMPS=[{k:'ww',name:'Written Work',pct:20},{k:'pt',name:'Performance Tasks',pct:60},{k:'qa',name:'Quarterly Assessment',pct:20}];
+const MAX=30,PASS=75,KEY='css-grade-calc-v1';
+const blank=()=>({ww:[{h:'',s:''}],pt:[{h:'',s:''}],qa:[{h:'',s:''}]});
+let state=[0,1,2,3].map(blank),active=0;
+try{const s=JSON.parse(localStorage.getItem(KEY));if(Array.isArray(s)&&s.length===4)state=s}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}};
+const $=id=>document.getElementById(id);
+const esc=v=>String(v).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+const f2=n=>(+n.toFixed(2)).toString();
+
+function transmute(x){return x>=60?75+Math.floor((x-60)/1.6+1e-9):60+Math.floor(x/4+1e-9)}
+function descriptor(g){return g>=90?'Outstanding':g>=85?'Very Satisfactory':g>=80?'Satisfactory':g>=75?'Fairly Satisfactory':'Did Not Meet Expectations'}
+function check(r){
+  if(r.h===''&&r.s==='')return{st:'empty'};
+  const h=Number(r.h),s=Number(r.s);
+  if(r.h===''||!(h>=1&&h<=1000))return{st:'bad',msg:'Highest possible score must be from 1 to 1000.'};
+  if(r.s==='')return{st:'bad',msg:'Enter your score.'};
+  if(!(s>=0&&s<=h))return{st:'bad',msg:'Score must be from 0 to '+h+'.'};
+  return{st:'ok',h,s};
+}
+function compute(q){
+  const ps={};let ok=true;
+  for(const c of COMPS){
+    let H=0,S=0;
+    for(const r of q[c.k]){const x=check(r);if(x.st==='ok'){H+=x.h;S+=x.s}}
+    if(H>0)ps[c.k]={H,S,p:S/H*100};else ok=false;
+  }
+  if(!ok)return{ps,grade:null};
+  const initial=COMPS.reduce((a,c)=>a+ps[c.k].p*c.pct/100,0);
+  return{ps,initial,grade:transmute(initial)};
+}
+
+function renderInputs(){
+  const q=state[active];
+  $('inputs').innerHTML=COMPS.map(c=>`
+  <div class="card" data-c="${c.k}">
+    <div class="card-head"><h2>${c.name} <span class="weight">${c.pct}%</span></h2><span class="ps" id="ps-${c.k}"></span></div>
+    <div class="cols" aria-hidden="true"><span>#</span><span>Highest score</span><span>Your score</span><span></span></div>
+    ${q[c.k].map((r,i)=>`
+    <div class="row" data-i="${i}">
+      <span class="n">${i+1}</span>
+      <input type="number" inputmode="decimal" step="any" data-f="h" value="${esc(r.h)}" aria-label="${c.name} item ${i+1} highest possible score">
+      <input type="number" inputmode="decimal" step="any" data-f="s" value="${esc(r.s)}" aria-label="${c.name} item ${i+1} your score">
+      <button class="icon" data-act="del" aria-label="Remove ${c.name} item ${i+1}">&times;</button>
+      <p class="err" id="e-${c.k}-${i}" hidden></p>
+    </div>`).join('')}
+    <button class="btn" data-act="add" ${q[c.k].length>=MAX?'disabled':''}>Add item</button>
+  </div>`).join('');
+  COMPS.forEach(c=>q[c.k].forEach((r,i)=>markRow(c.k,i)));
+}
+function markRow(k,i){
+  const row=document.querySelector(`[data-c="${k}"] [data-i="${i}"]`);if(!row)return;
+  const x=check(state[active][k][i]),err=row.querySelector('.err');
+  row.querySelectorAll('input').forEach(el=>{el.setAttribute('aria-invalid',x.st==='bad');if(x.st==='bad')el.setAttribute('aria-describedby',err.id);else el.removeAttribute('aria-describedby')});
+  err.hidden=x.st!=='bad';err.textContent=x.msg||'';
+}
+
+function updateResults(){
+  const all=state.map(compute),cur=all[active];
+  document.querySelectorAll('.tab').forEach((t,i)=>{t.querySelector('small').textContent=all[i].grade===null?'No grade yet':'Grade '+all[i].grade});
+  COMPS.forEach(c=>{const e=$('ps-'+c.k);if(e)e.textContent=cur.ps[c.k]?f2(cur.ps[c.k].p)+'%':''});
+  if(cur.grade===null){
+    $('detail').innerHTML=`<h2>Quarter ${active+1}</h2><p class="muted">Enter at least one valid item in each of the three components to see this quarter's grade.</p>`;
+  }else{
+    $('detail').innerHTML=`<h2>Quarter ${active+1}</h2>
+    <table><thead><tr><th>Component</th><th>Score</th><th>PS %</th><th>Weighted</th></tr></thead><tbody>
+    ${COMPS.map(c=>{const p=cur.ps[c.k];return`<tr><td>${c.name} (${c.pct}%)</td><td>${f2(p.S)}/${f2(p.H)}</td><td>${f2(p.p)}</td><td>${f2(p.p*c.pct/100)}</td></tr>`}).join('')}
+    </tbody></table>
+    <p class="muted">Initial grade: ${f2(cur.initial)}</p>
+    <div class="big">${cur.grade}</div><span class="tag ${cur.grade>=PASS?'pass':'fail'}">${descriptor(cur.grade)}</span>`;
+  }
+  const done=all.map((a,i)=>({q:i+1,g:a.grade})).filter(a=>a.g!==null);
+  if(!done.length){$('summary').innerHTML=`<h2>Summary</h2><p class="muted">Complete a quarter to see your final grade.</p>`;return}
+  const avg=Math.floor(done.reduce((a,b)=>a+b.g,0)/done.length+0.5),full=done.length===4,pass=avg>=PASS;
+  $('summary').innerHTML=`<h2>${full?'Final grade':'Average of '+done.length+' quarter'+(done.length>1?'s':'')}</h2>
+  <p class="muted">${done.map(d=>'Q'+d.q+': '+d.g).join(' | ')}</p>
+  <div class="big">${avg}</div><span class="tag ${pass?'pass':'fail'}">${descriptor(avg)}, ${full?(pass?'Passed':'Failed'):(pass?'Passing':'Failing')}</span>`;
+}
+
+function renderTabs(){
+  $('tabs').innerHTML=[0,1,2,3].map(i=>`<button class="tab" role="tab" aria-selected="${i===active}" data-q="${i}">Quarter ${i+1}<small></small></button>`).join('');
+}
+$('tabs').addEventListener('click',e=>{const t=e.target.closest('.tab');if(!t)return;active=+t.dataset.q;renderTabs();renderInputs();updateResults()});
+$('inputs').addEventListener('input',e=>{
+  const el=e.target,row=el.closest('.row');if(!row)return;
+  const k=el.closest('.card').dataset.c,i=+row.dataset.i;
+  state[active][k][i][el.dataset.f]=el.value;markRow(k,i);updateResults();save();
+});
+$('inputs').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const k=b.closest('.card').dataset.c,list=state[active][k];
+  if(b.dataset.act==='add'&&list.length<MAX)list.push({h:'',s:''});
+  else if(b.dataset.act==='del'){list.splice(+b.closest('.row').dataset.i,1);if(!list.length)list.push({h:'',s:''})}
+  else return;
+  renderInputs();updateResults();save();
+  const last=document.querySelectorAll(`[data-c="${k}"] .row`);
+  if(b.dataset.act==='add')last[last.length-1].querySelector('input').focus();
+});
+$('clearQ').onclick=()=>{state[active]=blank();renderInputs();updateResults();save()};
+$('clearAll').onclick=()=>{state=[0,1,2,3].map(blank);renderInputs();updateResults();save()};
+renderTabs();renderInputs();updateResults();
+</script>
+</body>
+</html>
